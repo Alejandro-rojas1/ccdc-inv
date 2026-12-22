@@ -3,9 +3,9 @@
 This guide is for anyone on the team who just wants to **run the tool**, not
 build it. No Rust, no compiler, no setup — you download one file and run it.
 
-> **Note on the GitHub link below:** `https://github.com/YOUR-USERNAME/ccdc-inv`
-> is a **placeholder**. Replace `YOUR-USERNAME` with wherever your team actually
-> puts the repo. (A short "how to publish the repo" section is at the end.)
+> The ready-to-run program lives in the repo at `dist/ccdc-inv` and is rebuilt
+> automatically by CI on every change, so you can clone and run it with no build
+> tools. (If you forked it to a different location, swap the repo URL below.)
 
 ---
 
@@ -45,7 +45,7 @@ two ways below.
 
 ```sh
 # Download the ready-to-run program
-curl -L -o ccdc-inv https://github.com/YOUR-USERNAME/ccdc-inv/releases/latest/download/ccdc-inv
+curl -L -o ccdc-inv https://raw.githubusercontent.com/Alejandro-rojas1/ccdc-inv/master/dist/ccdc-inv
 
 # Make it runnable
 chmod +x ccdc-inv
@@ -57,7 +57,7 @@ sudo ./ccdc-inv
 No `curl`? Use `wget` instead:
 
 ```sh
-wget -O ccdc-inv https://github.com/YOUR-USERNAME/ccdc-inv/releases/latest/download/ccdc-inv
+wget -O ccdc-inv https://raw.githubusercontent.com/Alejandro-rojas1/ccdc-inv/master/dist/ccdc-inv
 chmod +x ccdc-inv
 sudo ./ccdc-inv
 ```
@@ -65,7 +65,7 @@ sudo ./ccdc-inv
 ### Option B — Clone the whole repo
 
 ```sh
-git clone https://github.com/YOUR-USERNAME/ccdc-inv.git
+git clone https://github.com/Alejandro-rojas1/ccdc-inv.git
 cd ccdc-inv
 chmod +x dist/ccdc-inv      # prebuilt program lives in the dist/ folder
 sudo ./dist/ccdc-inv
@@ -280,22 +280,16 @@ uptime, who's logged in.
 
 ---
 
-## 10. (For whoever sets up the repo) Publishing it so others can download it
+## 10. (For maintainers) How the prebuilt binary stays current
 
-If you're the person putting this on GitHub so teammates can grab it without
-compiling:
+You don't have to build or upload anything by hand. A GitHub Actions workflow
+(`.github/workflows/build.yml`) runs on every push: it builds the static musl
+binary and commits the refreshed `dist/ccdc-inv` back to the repo. So the
+download links in section 2 always serve the latest build, and `git clone`
+users always get a ready-to-run binary.
 
-1. Create a repo, e.g. `ccdc-inv`, and push the source.
-2. Build the single static file once on a machine that has Rust:
-   ```sh
-   cargo build --release --target x86_64-unknown-linux-musl
-   # result: target/x86_64-unknown-linux-musl/release/ccdc-inv
-   ```
-3. Make a **Release** on GitHub and upload that `ccdc-inv` file as an asset.
-   Then the download links in section 2 (`.../releases/latest/download/ccdc-inv`)
-   just work for everyone — no Rust needed on their end.
-4. (Optional) Also commit the built file into a `dist/` folder so `git clone`
-   users get it too, matching Option B above.
+To change the code: edit the Rust sources, push, and let CI update `dist/`. To
+build locally instead (optional), see "Build it yourself" in the README.
 
-That's the whole point of the static build: **you** compile it once, everyone
-else just downloads and runs.
+That's the whole point of the static build: it's compiled once, in CI, and
+everyone else just downloads and runs — no Rust needed on their end.

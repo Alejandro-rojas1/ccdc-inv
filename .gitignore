@@ -1,1 +1,5 @@
 /target
+
+# runtime output from the tool (never commit scan results)
+inv_*.json
+ccdc-monitor_*.jsonl

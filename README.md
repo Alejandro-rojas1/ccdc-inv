@@ -1,12 +1,14 @@
 # ccdc-inv — read-only Linux inventory & hardening triage
 
+[![build](https://github.com/Alejandro-rojas1/ccdc-inv/actions/workflows/build.yml/badge.svg)](https://github.com/Alejandro-rojas1/ccdc-inv/actions/workflows/build.yml)
+
 One **static** binary for CCDC. It detects the distro from `/etc/os-release` and
 runs the matching checks. It **only reads** the system and writes its own JSON
 report — it never changes users, services, firewall rules, or files.
 
-Built and tested for the distros forecast for the Jan 9 invitational:
-Ubuntu 22.04 / 24.04, Rocky 9, Alpine 3.23, Fedora 44, Debian 13 (Arch & others
-fall back to generic checks).
+Built and tested for the Linux distros most common in CCDC:
+Ubuntu 22.04 / 24.04, Rocky 9, Alpine 3.23, Fedora 44, Debian 13 (Arch and
+others fall back to generic checks).
 
 ## What it reports (each finding is labeled CRITICAL / HIGH / MEDIUM / LOW / INFO / SKIPPED)
 
@@ -112,19 +114,27 @@ scp ccdc-inv user@box:/tmp/ccdc-inv          # normal case
 cat ccdc-inv | ssh user@box 'cat > /tmp/ccdc-inv && chmod +x /tmp/ccdc-inv'   # if scp missing (Alpine/TinyCore)
 ```
 
-## Rebuild it on your Arch machine
+## Build it yourself
 
-The toolchain is already installed (rustup + the musl target). To rebuild the
-static binary:
+You need a Rust toolchain and the musl target:
 
 ```sh
-cd ccdc-inv
+# one-time toolchain setup (if you don't already have Rust)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup target add x86_64-unknown-linux-musl
+
+# build the static binary
 cargo build --release --target x86_64-unknown-linux-musl
-# -> target/x86_64-unknown-linux-musl/release/ccdc-inv  (~850 KB, statically linked)
+# -> target/x86_64-unknown-linux-musl/release/ccdc-inv  (~1 MB, statically linked)
 ```
 
-Build **musl**, not the default glibc target — a glibc binary built on Arch
-will not run on Ubuntu 22.04 or Alpine.
+Build the **musl** target, not the default glibc one — a glibc binary built on
+one distro will not necessarily run on another (e.g. Alpine). The musl build is
+fully static and runs anywhere.
+
+Prefer not to build at all? Every push is built in CI (see
+`.github/workflows/build.yml`), which refreshes the ready-to-run `dist/ccdc-inv`
+in the repo — so you can just clone and run it.
 
 ## Accuracy
 
@@ -140,8 +150,9 @@ ntopng login disabled, Artifactory weak DB password + bootstrap.creds):
 - **Recall: 204/204 = 100%** across Ubuntu 22.04/24.04, Rocky 9, Alpine 3.23,
   Fedora 44, Debian 13. (Scoring reads only the tool's own output, and app
   configs are planted under real paths like `/opt` and `/etc`.)
-- **False positives: 0** CRITICAL/HIGH on clean images, on a real Arch host, and
-  on securely-configured app installs (strong passwords → only INFO "detected").
+- **False positives: 0** CRITICAL/HIGH on clean images, on a real Linux host,
+  and on securely-configured app installs (strong passwords → only INFO
+  "detected").
 
 The **monitor** has its own harness that plants 13 live events per distro (new
 UID-0 user, new user, `authorized_keys`, malicious cron, SUID shell, new

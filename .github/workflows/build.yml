@@ -1,0 +1,58 @@
+name: build
+
+# Builds the static musl binary on every code change, runs the tests, and
+# commits the refreshed dist/ccdc-inv back to the repo so clone-and-run users
+# always get the latest build without needing a Rust toolchain.
+
+on:
+  push:
+    branches: [master, main]
+    paths-ignore:
+      - 'dist/**'
+      - '**/*.md'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust + musl target
+        run: |
+          rustup update stable
+          rustup target add x86_64-unknown-linux-musl
+
+      - name: Build (static, musl)
+        run: cargo build --release --target x86_64-unknown-linux-musl
+
+      - name: Run tests
+        run: cargo test --release
+
+      - name: Stage binary into dist/
+        run: |
+          mkdir -p dist
+          cp -f target/x86_64-unknown-linux-musl/release/ccdc-inv dist/ccdc-inv
+
+      - name: Upload binary as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccdc-inv
+          path: dist/ccdc-inv
+
+      - name: Commit refreshed dist/ccdc-inv (push builds only)
+        if: github.event_name == 'push'
+        run: |
+          if git diff --quiet -- dist/ccdc-inv; then
+            echo "dist/ccdc-inv unchanged; nothing to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/ccdc-inv
+          git commit -m "ci: refresh dist/ccdc-inv [skip ci]"
+          git push
