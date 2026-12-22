@@ -166,6 +166,43 @@ watch -n 300 'sudo ./ccdc-inv -o /tmp/now.json --no-color >/dev/null; ./ccdc-inv
 
 ---
 
+## 6b. Live monitor (watch the box while you work)
+
+Instead of taking snapshots by hand, you can leave the monitor running and it
+will **alert you the moment something changes or an attack happens**:
+
+```sh
+sudo ./ccdc-inv monitor
+```
+
+Leave that running in a terminal (or a `tmux` pane) for the whole round. The
+first few seconds it quietly learns what "normal" looks like, then it prints a
+line every time it sees something new, and also writes each alert to a file
+(`ccdc-monitor_<host>.jsonl`) so you have a timestamped record.
+
+What it shouts about:
+
+- someone **adds a user** (especially a UID-0 backdoor), a **sudo rule**, or an
+  **SSH key**;
+- a new **cron job**, a new **SUID program**, or a new **open port**;
+- a **suspicious program** starts — netcat, nmap, a reverse shell
+  (`bash -i`, `/dev/tcp/...`), or anything running out of `/tmp`;
+- someone **scans your ports**, **brute-forces SSH**, logs in from a **new IP**,
+  or points a **web scanner** (nmap, nikto, sqlmap, gobuster) at you.
+
+Useful options:
+
+```sh
+sudo ./ccdc-inv monitor -i 5                 # check every 5 seconds (default 15)
+sudo ./ccdc-inv monitor --log /tmp/mon.jsonl # choose where the alert log goes
+sudo ./ccdc-inv monitor --once               # one check then exit (just to try it)
+```
+
+It **never changes anything** — it only tells you what it sees, so you decide
+what to do. Run it with `sudo` so it can see every process and log.
+
+---
+
 ## 7. Putting it on the competition boxes
 
 It's one file, so copying it over is easy:

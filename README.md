@@ -68,6 +68,41 @@ watch loop:
 watch -n 300 './ccdc-inv -o /tmp/now.json --no-color >/dev/null; ./ccdc-inv diff /tmp/base.json /tmp/now.json'
 ```
 
+## Live monitor (`ccdc-inv monitor`)
+
+The same binary can also **watch the box live** and alert on changes and attacks
+as they happen — a running complement to the one-shot inventory. It stays
+**read-only**: it reports, it never kills processes or blocks IPs.
+
+```sh
+./ccdc-inv monitor                      # watch every 15s, log to ccdc-monitor_<host>.jsonl
+./ccdc-inv monitor -i 5                  # check every 5 seconds
+./ccdc-inv monitor --log /tmp/mon.jsonl  # choose the alert log
+./ccdc-inv monitor --once                # baseline + one pass, then exit (for testing)
+```
+
+The first tick records a **silent baseline** (so it doesn't alert on everything
+already present); after that it alerts only on new activity. Each alert prints to
+the terminal and is appended as one JSON line to the log. It detects:
+
+- **new accounts / privilege** — new users, new UID-0 backdoors, new sudoers
+  NOPASSWD, new `authorized_keys`;
+- **new persistence** — new cron jobs, new SUID binaries, new world-writable
+  sensitive files;
+- **new listeners & app misconfig** — a port that wasn't open before, a service
+  config that changed to an insecure state;
+- **suspicious processes** — netcat/socat/nmap/masscan, reverse-shell command
+  lines (`/dev/tcp`, `bash -i`…), binaries running out of `/tmp` or `/dev/shm`;
+- **scans & brute force** — inbound port scans (one source hitting many local
+  ports, via `/proc/net` + conntrack), SSH brute force and logins from new IPs
+  (from auth logs), and web scanners (Nmap/nikto/sqlmap/gobuster User-Agents and
+  4xx bursts in access logs).
+
+A `--cooldown` (default 600s) stops the same alert repeating every tick. Run as
+root for full coverage. Higher-fidelity scan detection (firewall LOG rules,
+auditd) needs a config change and so is out of this read-only tool's scope; the
+startup banner notes if conntrack is unavailable.
+
 ## Getting it onto the boxes
 
 It's one static file, so just copy it:
@@ -107,6 +142,17 @@ ntopng login disabled, Artifactory weak DB password + bootstrap.creds):
   configs are planted under real paths like `/opt` and `/etc`.)
 - **False positives: 0** CRITICAL/HIGH on clean images, on a real Arch host, and
   on securely-configured app installs (strong passwords → only INFO "detected").
+
+The **monitor** has its own harness that plants 13 live events per distro (new
+UID-0 user, new user, `authorized_keys`, malicious cron, SUID shell, new
+listener, `/tmp` process, reverse-shell command line, SSH brute force, SSH login
+from a new IP, web-scanner UA, web 4xx scan, and a port scan) and scores the
+JSON-line alert log:
+
+- **Recall: 78/78 = 100%** across Ubuntu 22.04/24.04, Rocky 9, Alpine 3.23,
+  Fedora 44, Debian 13.
+- **False positives: 0** alerts on an idle box (baseline suppresses pre-existing
+  state; only genuinely new activity alerts).
 
 ## Scope / limits
 

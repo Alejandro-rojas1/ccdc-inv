@@ -123,6 +123,29 @@ Samba, NFS exports, vsftpd/proftpd, Docker daemon, **Graylog**, **minIO**,
 - ntopng `--disable-login`, running as root
 - Artifactory weak DB password in `system.yaml`, leftover `bootstrap.creds`
 
+### monitor (`watch/`) — live change & intrusion detection
+A `ccdc-inv monitor` subcommand that loops (default 15s), records a silent
+baseline on tick 1, then alerts only on new activity. Detect-and-alert only;
+never changes the system. Alerts stream to the terminal and append as JSON lines
+to `ccdc-monitor_<host>.jsonl`. A per-alert cooldown (default 600s) suppresses
+repeats.
+- **snapshot delta** (`watch/snapshot.rs`) — re-runs the state checks (users,
+  ports, services, persistence, config, apps; integrity skipped for speed) and
+  diffs against the previous tick by `Finding::key()`: new users / UID-0 /
+  sudoers / authorized_keys, new cron / SUID / world-writable, new listeners,
+  changed service config, new app misconfig.
+- **processes** (`watch/procs.rs`) — new PIDs each tick; flags netcat/ncat/socat/
+  nmap/masscan/hydra/… , reverse-shell command lines (`/dev/tcp`, `bash -i`,
+  `mkfifo`, `nc -e`…), and ELFs executing from `/tmp`, `/dev/shm`, `/var/tmp`.
+- **connections** (`watch/conns.rs`) — rapid sub-sampling of `/proc/net/tcp*` +
+  `/proc/net/nf_conntrack`; flags one remote IP touching ≥20 distinct local
+  (sub-ephemeral) ports within 30s as a port scan. Ephemeral local ports
+  (our outbound) are excluded, so a busy client is not mistaken for a scan.
+- **logs** (`watch/logs.rs`) — offset-tailing of auth logs (auth.log / secure /
+  messages) and web access logs (nginx/apache/httpd): SSH brute force (≥8 fails/
+  IP in 120s), SSH login from a new source IP, web-scanner User-Agents (nmap,
+  nikto, sqlmap, gobuster, masscan, nuclei, wpscan…), and 4xx bursts (≥25/IP).
+
 ---
 
 ## 4. Usage
@@ -135,6 +158,9 @@ Samba, NFS exports, vsftpd/proftpd, Docker daemon, **Graylog**, **minIO**,
 ./ccdc-inv --no-color      # plain text
 ./ccdc-inv --help
 ./ccdc-inv diff OLD NEW    # compare two saved reports (NEW / GONE findings)
+./ccdc-inv monitor         # live watch (every 15s); alerts to terminal + JSONL log
+./ccdc-inv monitor -i 5    # check every 5s
+./ccdc-inv monitor --once  # baseline + one detection pass, then exit
 ```
 
 The package-integrity check is capped at 45s (`--timeout <seconds>` to change
@@ -203,6 +229,23 @@ at `/tools` so `/opt` is writable (real Tomcat/jFrog/Gitea/Keycloak live in
 marker. That exposed one real miss (minIO on Alpine, no `/etc/default/`), fixed
 by adding Alpine's `/etc/conf.d/minio` path. Re-run from scratch: genuine 100%.
 
+**Monitor harness** (`monitor_plant.sh` + `monitor_test.sh` in the scratchpad):
+runs the live monitor inside each container, plants **13 timed events** after the
+baseline (new UID-0 user, new user, authorized_keys, malicious cron, SUID shell,
+new listener, `/tmp` ELF process, reverse-shell command line, SSH brute force,
+SSH login from new IP, web-scanner UA, web 4xx burst, port scan), waits a few
+ticks, stops the monitor, and scores the JSON-line log. Also runs each image
+idle (no events) to count false positives.
+- **Recall: 78/78 = 100%** (13 events × 6 distros).
+- **False positives: 0** on an idle box (all six) and on the real Arch host.
+- Unit tests for the scan-table parser (completed + conntrack half-open) and the
+  log parsers (sshd IP extraction, HTTP status, bad-octet rejection).
+- One cross-shell gotcha fixed during testing: a reverse-shell test using
+  `sh -c 'exec …/dev/tcp…'` exited instantly (failed `exec` redirection) and, on
+  bash/busybox, `sh -c 'sleep' '<marker>'` exec-replaced itself with `sleep`
+  (dropping the `$0` marker). Using a compound `-c` string that carries the
+  marker made the process persist and be detected on all six distros.
+
 ---
 
 ## 7. Known limits / caveats
@@ -234,7 +277,7 @@ ccdc-inv/
   PROJECT_NOTES.md           this file
   SOURCE.md                  full source dump
   src/
-    main.rs                  CLI, report printing, JSON save, diff mode
+    main.rs                  CLI, report printing, JSON save, diff + monitor dispatch
     model.rs                 Finding / Severity / Report types, sorting
     util.rs                  file reads, bounded command run, time, perms, find_files
     osdetect.rs              /etc/os-release parsing + Family classification
@@ -242,8 +285,15 @@ ccdc-inv/
       mod.rs                 Ctx + run_all registry
       system.rs  users.rs  creds.rs  ports.rs  services.rs
       persistence.rs  integrity.rs  config.rs  apps.rs
+    watch/
+      mod.rs                 monitor loop, baseline, cooldown, terminal + JSONL alerts
+      snapshot.rs            fast state snapshot (reuses checks, skips integrity)
+      procs.rs               suspicious new-process detection
+      conns.rs               port-scan detection from /proc/net + conntrack
+      logs.rs                SSH brute force / new-login / web-scanner log tailing
   examples/
     tlisten.rs               test-only helper: binds TCP ports (not shipped)
+    tconnect.rs              test-only helper: holds connections for scan tests (not shipped)
 ```
 
 ---

@@ -16,6 +16,7 @@ mod checks;
 mod model;
 mod osdetect;
 mod util;
+mod watch;
 
 use checks::Ctx;
 use model::{sort_findings, Finding, Report, Severity};
@@ -38,6 +39,9 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         };
+    }
+    if args.first().map(|s| s.as_str()) == Some("monitor") {
+        return watch::run(&args[1..]);
     }
 
     // Parse run-mode flags.
@@ -234,8 +238,9 @@ fn print_help() {
 USAGE:
   ccdc-inv [OPTIONS]            Run all checks on this host
   ccdc-inv diff OLD NEW         Compare two saved JSON reports
+  ccdc-inv monitor [OPTIONS]    Watch the host live for changes & intrusions
 
-OPTIONS:
+OPTIONS (inventory):
   -o, --output <FILE>     Write JSON report to FILE
   -t, --timeout <SECONDS> Budget for the package-integrity scan (default 45).
                           Raise it on a slow box (e.g. Arch) to let it finish.
@@ -244,7 +249,20 @@ OPTIONS:
       --color             Force colored output
   -h, --help              Show this help
 
-The tool only reads the system and writes its own report. Run as root for
+OPTIONS (monitor):
+  -i, --interval <SECONDS>  Seconds between checks (default 15)
+      --log <FILE>          Append JSON-line alerts here
+                            (default ccdc-monitor_<host>.jsonl)
+      --no-log              Stream alerts to the terminal only
+      --cooldown <SECONDS>  Suppress re-alerting the same thing (default 600)
+      --once                Establish a baseline, do one detection pass, exit
+      --no-color/--color    Control colored output
+
+The monitor records a silent baseline on its first tick, then alerts only on
+NEW users/ports/cron/SUID/app-config, suspicious processes, port scans, SSH
+brute force, and web scanners. It never changes the system.
+
+The tool only reads the system and writes its own report/log. Run as root for
 full coverage (reading /etc/shadow, other users' processes, etc.)."
     );
 }
