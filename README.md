@@ -14,18 +14,28 @@ others fall back to generic checks).
 
 - **users** — UID-0 backdoor accounts, empty/duplicate passwords, sudoers
   NOPASSWD / broad grants, SSH `authorized_keys`.
+- **accounts** — every local account (UID, groups, shell, password state and
+  last change) and every local group with its members; flags members of
+  root-equivalent groups (sudo, wheel, docker, disk…), service accounts that can
+  log in with a password, duplicate GIDs and group passwords.
 - **creds** — `/etc/shadow` hashes cracked against a weak-password wordlist
   (supports yescrypt `$y$`, bcrypt, sha512/256, md5-crypt), Postgres `trust`
   auth, MySQL `skip-grant-tables`, plaintext secrets in `.env` / app configs.
 - **ports** — listening TCP/UDP read straight from `/proc/net` and mapped to the
   owning process via `/proc/<pid>/fd` (no dependency on `ss`/`netstat`).
-- **services** — running systemd or OpenRC units, containers (Docker/Podman),
+- **services** — running and enabled systemd or OpenRC units (and mismatches:
+  enabled but not active, active but not enabled), containers (Docker/Podman),
   and risky services (telnet, ftp, rsh, nfs…).
 - **persistence** — cron (flags network/shell payloads), `ld.so.preload`,
   `rc.local`, Alpine `local.d`, `/etc/profile.d`, unexpected SUID/SGID binaries,
   world-writable sensitive files.
+- **schedule** — systemd timers (system and per-user) with the command each one
+  runs, and queued `at` jobs; flags network/shell payloads.
 - **config** — sshd (PermitRootLogin, PermitEmptyPasswords, port), host firewall
   (firewalld/ufw/nft/iptables), SELinux/AppArmor state.
+- **settings** — kernel sysctls (ASLR, ptrace, IP forwarding…), core-dump
+  handler, password policy (`login.defs`, PAM), sudo `Defaults`, auditd, and
+  shadow-file permissions.
 - **apps** — application configs for services common in CCDC, flagging default
   credentials and insecure settings (and an INFO "detected" line per app):
   WordPress, MediaWiki, Gitea, Keycloak, Grafana, Magento, Tomcat, Jenkins,
@@ -87,9 +97,10 @@ The first tick records a **silent baseline** (so it doesn't alert on everything
 already present); after that it alerts only on new activity. Each alert prints to
 the terminal and is appended as one JSON line to the log. It detects:
 
-- **new accounts / privilege** — new users, new UID-0 backdoors, new sudoers
+- **new accounts / privilege** — new or changed users and groups, new UID-0 backdoors, new sudoers
   NOPASSWD, new `authorized_keys`;
-- **new persistence** — new cron jobs, new SUID binaries, new world-writable
+- **new persistence** — new cron jobs, systemd timers, `at` jobs and enabled
+  services, weakened security settings, new SUID binaries, new world-writable
   sensitive files;
 - **new listeners & app misconfig** — a port that wasn't open before, a service
   config that changed to an insecure state;

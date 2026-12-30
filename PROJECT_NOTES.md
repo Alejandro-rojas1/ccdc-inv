@@ -60,6 +60,14 @@ uptime, active login sessions.
 - SSH `authorized_keys` in any home dir — **HIGH**
 - Interactive accounts list; non-standard hash formats
 
+### accounts (`accounts.rs`) — local files only, no LDAP/SSSD
+- One INFO finding per account (groups, shell, home, password state + last
+  change date, never the hash) and per group (members), so `diff` is precise
+- Member of a root-equivalent group (sudo, wheel, docker, lxd, libvirt, disk,
+  shadow, gid 0…) — **MEDIUM**; **HIGH** for a service account (gid 0: MEDIUM)
+- Service account with a login shell and a usable password — **MEDIUM**
+- Duplicate GIDs, group passwords in `gshadow` — **MEDIUM**
+
 ### creds (`creds.rs`) — local only, no login attempts
 - `/etc/shadow` hashes cracked against a weak-password wordlist + the username
   — supports **yescrypt `$y$`, bcrypt, sha512/256, md5-crypt** — **CRITICAL**
@@ -75,6 +83,8 @@ uptime, active login sessions.
 
 ### services (`services.rs`)
 - Running **systemd** units or **OpenRC** services (Alpine)
+- Enabled services, sockets and path units; enabled-but-not-active and
+  active-but-not-enabled (INFO)
 - Docker/Podman containers, Kubernetes tooling
 - Risky services: telnet, rsh/rlogin, vsftpd/proftpd, tftp, xinetd/inetd, NFS,
   rpcbind — **MEDIUM**
@@ -91,6 +101,12 @@ uptime, active login sessions.
 - World-writable sensitive files (passwd, shadow, sudoers, sshd_config, keys) —
   **HIGH**
 
+### schedule (`schedule.rs`)
+- Enabled or active systemd timers, system and per-user, with schedule and
+  command, parsed from unit files + drop-ins — **HIGH** if the command pulls
+  from the network or spawns a shell, LOW if hand-made, INFO if packaged
+- Queued `at` jobs — **HIGH** / LOW by the same rule
+
 ### integrity (`integrity.rs`) — per family, 45s timeout
 Files that differ from what the package manager shipped:
 `dpkg --verify` (Debian), `rpm -Va` (RHEL), `apk audit` (Alpine),
@@ -103,6 +119,12 @@ Files that differ from what the package manager shipped:
 - Host firewall: firewalld / ufw / nftables / iptables — flags no-rules /
   inactive as **MEDIUM**
 - SELinux (enforcing vs permissive) / AppArmor state
+
+### settings (`settings.rs`) — passing values are listed as INFO
+- `core_pattern` handler in a user-writable directory — **CRITICAL**
+- sudo `!authenticate`, world-readable shadow files — **HIGH**
+- Weak sysctls — **MEDIUM** if no distro ships that value, else LOW
+- Password expiry / hash method (`login.defs`), PAM quality + lockout, auditd
 
 ### apps (`apps.rs`) — default creds & insecure settings, + INFO "detected" per app
 WordPress, MediaWiki, **Gitea**, **Keycloak**, Grafana, Magento, Tomcat,
@@ -127,7 +149,7 @@ never changes the system. Alerts stream to the terminal and append as JSON lines
 to `ccdc-monitor_<host>.jsonl`. A per-alert cooldown (default 600s) suppresses
 repeats.
 - **snapshot delta** (`watch/snapshot.rs`) — re-runs the state checks (users,
-  ports, services, persistence, config, apps; integrity skipped for speed) and
+  accounts, ports, services, persistence, schedule, config, settings, apps; integrity skipped for speed) and
   diffs against the previous tick by `Finding::key()`: new users / UID-0 /
   sudoers / authorized_keys, new cron / SUID / world-writable, new listeners,
   changed service config, new app misconfig.
@@ -280,8 +302,8 @@ ccdc-inv/
     osdetect.rs              /etc/os-release parsing + Family classification
     checks/
       mod.rs                 Ctx + run_all registry
-      system.rs  users.rs  creds.rs  ports.rs  services.rs
-      persistence.rs  integrity.rs  config.rs  apps.rs
+      system.rs  users.rs  accounts.rs  creds.rs  ports.rs  services.rs
+      persistence.rs  schedule.rs  integrity.rs  config.rs  settings.rs  apps.rs
     watch/
       mod.rs                 monitor loop, baseline, cooldown, terminal + JSONL alerts
       snapshot.rs            fast state snapshot (reuses checks, skips integrity)

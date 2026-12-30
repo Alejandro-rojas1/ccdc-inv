@@ -231,16 +231,20 @@ ssh user@THE-BOX 'sudo /tmp/ccdc-inv -o /tmp/base.json'
 - `sudo` rules that let someone become root with no password
 - SSH login keys sitting in people's accounts (attackers plant these to get back
   in)
+- Every local account and group, who is in which group, and who has root-like
+  power through a group such as `sudo` or `docker`
 
 **Open ports & running programs**
 - Every port that's listening, and **which program** is behind it
 - Ports it can't trace back to a program (possible hidden process)
 - Running services (systemd or Alpine's OpenRC) and any Docker/Podman containers
+- Services set to start at boot, and any that should be running but aren't
 - Dangerous legacy services like telnet or anonymous FTP
 
 **Attacker persistence (how they stay in)**
 - Scheduled jobs (cron) — flagged loudly if a job downloads from the internet or
   launches a shell
+- Other scheduled tasks: systemd timers and queued `at` jobs
 - Rootkit-style library hooks (`/etc/ld.so.preload`)
 - Startup scripts (`rc.local`, Alpine `local.d`)
 - Sneaky **SUID** files — especially a shell or scripting language set to run as
@@ -251,6 +255,7 @@ ssh user@THE-BOX 'sudo /tmp/ccdc-inv -o /tmp/base.json'
 - SSH settings: can root log in? are empty passwords allowed? what port?
 - Is there a firewall, and does it actually have rules?
 - Is SELinux/AppArmor turned on?
+- Kernel protections, password rules, audit logging, and sudo settings
 - Files that were changed from what the OS originally installed (tampering)
 
 **Misconfigured apps** (flags default/weak credentials and insecure settings, and
