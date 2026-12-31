@@ -8,16 +8,14 @@ contains the full source code. User-facing quickstart is in `README.md`.
 
 ## 1. Context — why this exists
 
-Built for a school CCDC team (Western Regional CCDC invitationals). The next
-invitational is **Jan 9, 2027**. The three prior team packets in the parent
-folder were analyzed to forecast which Linux distros are most likely to appear
-(see `../linux_os_forecast.md`):
+Built as a competition-day tool for CCDC-style blue-team work: on each Linux box
+it takes a fast, **read-only** inventory and triages what to harden first, then
+(via `monitor`) watches the box live for changes and intrusions.
 
-- **Top likely boxes:** Ubuntu 22.04 & 24.04, Rocky 9, Alpine 3.23, Fedora 44,
-  Debian 13 (plus Mint/Lubuntu spins; Arch/NixOS/TinyCore as curveballs).
+It targets the Linux distros most common in CCDC:
 
-`ccdc-inv` is the competition-day tool: on each Linux box it takes a fast,
-**read-only** inventory and triages what to harden first.
+- Ubuntu 22.04 & 24.04, Rocky 9, Alpine 3.23, Fedora 44, Debian 13 (plus
+  Mint/Lubuntu spins; Arch / NixOS / TinyCore fall back to generic checks).
 
 ### Design decisions (agreed up front)
 - **One static binary with OS detection**, not a script per distro. Detects the
@@ -28,8 +26,7 @@ folder were analyzed to forecast which Linux distros are most likely to appear
   its own JSON report. Hardening stays a human decision; each finding carries a
   `fix:` hint.
 - **Static musl build** (`x86_64-unknown-linux-musl`) so a binary compiled on
-  the Arch workstation runs on Ubuntu/Alpine/etc. A default glibc build would
-  not.
+  one machine runs on Ubuntu/Alpine/etc. A default glibc build would not.
 - **Labeled findings** (CRITICAL / HIGH / MEDIUM / LOW / INFO / SKIPPED) so the
   operator fixes the worst things first. Missing-privilege checks report
   SKIPPED, never silently drop.
@@ -63,6 +60,14 @@ uptime, active login sessions.
 - SSH `authorized_keys` in any home dir — **HIGH**
 - Interactive accounts list; non-standard hash formats
 
+### accounts (`accounts.rs`) — local files only, no LDAP/SSSD
+- One INFO finding per account (groups, shell, home, password state + last
+  change date, never the hash) and per group (members), so `diff` is precise
+- Member of a root-equivalent group (sudo, wheel, docker, lxd, libvirt, disk,
+  shadow, gid 0…) — **MEDIUM**; **HIGH** for a service account (gid 0: MEDIUM)
+- Service account with a login shell and a usable password — **MEDIUM**
+- Duplicate GIDs, group passwords in `gshadow` — **MEDIUM**
+
 ### creds (`creds.rs`) — local only, no login attempts
 - `/etc/shadow` hashes cracked against a weak-password wordlist + the username
   — supports **yescrypt `$y$`, bcrypt, sha512/256, md5-crypt** — **CRITICAL**
@@ -78,6 +83,8 @@ uptime, active login sessions.
 
 ### services (`services.rs`)
 - Running **systemd** units or **OpenRC** services (Alpine)
+- Enabled services, sockets and path units; enabled-but-not-active and
+  active-but-not-enabled (INFO)
 - Docker/Podman containers, Kubernetes tooling
 - Risky services: telnet, rsh/rlogin, vsftpd/proftpd, tftp, xinetd/inetd, NFS,
   rpcbind — **MEDIUM**
@@ -94,6 +101,12 @@ uptime, active login sessions.
 - World-writable sensitive files (passwd, shadow, sudoers, sshd_config, keys) —
   **HIGH**
 
+### schedule (`schedule.rs`)
+- Enabled or active systemd timers, system and per-user, with schedule and
+  command, parsed from unit files + drop-ins — **HIGH** if the command pulls
+  from the network or spawns a shell, LOW if hand-made, INFO if packaged
+- Queued `at` jobs — **HIGH** / LOW by the same rule
+
 ### integrity (`integrity.rs`) — per family, 45s timeout
 Files that differ from what the package manager shipped:
 `dpkg --verify` (Debian), `rpm -Va` (RHEL), `apk audit` (Alpine),
@@ -106,6 +119,12 @@ Files that differ from what the package manager shipped:
 - Host firewall: firewalld / ufw / nftables / iptables — flags no-rules /
   inactive as **MEDIUM**
 - SELinux (enforcing vs permissive) / AppArmor state
+
+### settings (`settings.rs`) — passing values are listed as INFO
+- `core_pattern` handler in a user-writable directory — **CRITICAL**
+- sudo `!authenticate`, world-readable shadow files — **HIGH**
+- Weak sysctls — **MEDIUM** if no distro ships that value, else LOW
+- Password expiry / hash method (`login.defs`), PAM quality + lockout, auditd
 
 ### apps (`apps.rs`) — default creds & insecure settings, + INFO "detected" per app
 WordPress, MediaWiki, **Gitea**, **Keycloak**, Grafana, Magento, Tomcat,
@@ -130,7 +149,7 @@ never changes the system. Alerts stream to the terminal and append as JSON lines
 to `ccdc-monitor_<host>.jsonl`. A per-alert cooldown (default 600s) suppresses
 repeats.
 - **snapshot delta** (`watch/snapshot.rs`) — re-runs the state checks (users,
-  ports, services, persistence, config, apps; integrity skipped for speed) and
+  accounts, ports, services, persistence, schedule, config, settings, apps; integrity skipped for speed) and
   diffs against the previous tick by `Finding::key()`: new users / UID-0 /
   sudoers / authorized_keys, new cron / SUID / world-writable, new listeners,
   changed service config, new app misconfig.
@@ -186,8 +205,8 @@ cat ccdc-inv | ssh user@box 'cat > /tmp/ccdc-inv && chmod +x /tmp/ccdc-inv'  # s
 
 ## 5. Build
 
-Toolchain (already installed on the Arch workstation): rustup + the
-`x86_64-unknown-linux-musl` target.
+Toolchain: rustup + the `x86_64-unknown-linux-musl` target
+(`rustup target add x86_64-unknown-linux-musl`).
 
 ```sh
 cd ccdc-inv
@@ -204,7 +223,7 @@ Release profile: `strip=true, lto=true, codegen-units=1, panic="abort"`.
 Tested in Podman containers for all six target distros (images: ubuntu:22.04,
 ubuntu:24.04, rockylinux:9, alpine:3.23, fedora:44, debian:13).
 
-**Harness** (in the session scratchpad, not shipped):
+**Harness** (dev-only test scripts, not shipped in the repo):
 - `plant.sh` — runs inside a container, plants **34 known findings** (system +
   app), starts a listener (`tlisten`, a tiny helper binary) on tcp/12345, then
   runs the tool. Each plant echoes a `PLANT <id> <token>` ground-truth line.
@@ -215,7 +234,7 @@ ubuntu:24.04, rockylinux:9, alpine:3.23, fedora:44, debian:13).
 
 **Results (final):**
 - **Recall: 204/204 = 100%** (34 findings × 6 distros).
-- **False positives: 0** CRITICAL/HIGH on clean images, on the real Arch host,
+- **False positives: 0** CRITICAL/HIGH on clean images, on a real Linux host,
   and on securely-configured app installs (Ubuntu/Rocky/Alpine).
 - Unit tests: 2/2 (os-release parsing, distro classification). Clippy: 0 errors
   (39 cosmetic style lints remain).
@@ -229,7 +248,7 @@ at `/tools` so `/opt` is writable (real Tomcat/jFrog/Gitea/Keycloak live in
 marker. That exposed one real miss (minIO on Alpine, no `/etc/default/`), fixed
 by adding Alpine's `/etc/conf.d/minio` path. Re-run from scratch: genuine 100%.
 
-**Monitor harness** (`monitor_plant.sh` + `monitor_test.sh` in the scratchpad):
+**Monitor harness** (`monitor_plant.sh` + `monitor_test.sh`, dev-only, not shipped):
 runs the live monitor inside each container, plants **13 timed events** after the
 baseline (new UID-0 user, new user, authorized_keys, malicious cron, SUID shell,
 new listener, `/tmp` ELF process, reverse-shell command line, SSH brute force,
@@ -237,7 +256,7 @@ SSH login from new IP, web-scanner UA, web 4xx burst, port scan), waits a few
 ticks, stops the monitor, and scores the JSON-line log. Also runs each image
 idle (no events) to count false positives.
 - **Recall: 78/78 = 100%** (13 events × 6 distros).
-- **False positives: 0** on an idle box (all six) and on the real Arch host.
+- **False positives: 0** on an idle box (all six) and on a real Linux host.
 - Unit tests for the scan-table parser (completed + conntrack half-open) and the
   log parsers (sshd IP extraction, HTTP status, bad-octet rejection).
 - One cross-shell gotcha fixed during testing: a reverse-shell test using
@@ -254,7 +273,7 @@ idle (no events) to count false positives.
   the `fix:` lines.
 - **Root needed** for shadow cracking, full port→process mapping, and package
   integrity; otherwise those are SKIPPED.
-- **systemd** service detection was proven on the real Arch host, not inside
+- **systemd** service detection was proven on a real Linux host, not inside
   containers (no init as PID 1 there). Worth a final check on a real VM.
 - App admin passwords that live in a database/Redis (Keycloak, Graylog admin,
   Artifactory admin, ntopng admin/admin1) can't be verified from disk — the tool
@@ -283,8 +302,8 @@ ccdc-inv/
     osdetect.rs              /etc/os-release parsing + Family classification
     checks/
       mod.rs                 Ctx + run_all registry
-      system.rs  users.rs  creds.rs  ports.rs  services.rs
-      persistence.rs  integrity.rs  config.rs  apps.rs
+      system.rs  users.rs  accounts.rs  creds.rs  ports.rs  services.rs
+      persistence.rs  schedule.rs  integrity.rs  config.rs  settings.rs  apps.rs
     watch/
       mod.rs                 monitor loop, baseline, cooldown, terminal + JSONL alerts
       snapshot.rs            fast state snapshot (reuses checks, skips integrity)

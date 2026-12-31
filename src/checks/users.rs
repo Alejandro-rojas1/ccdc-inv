@@ -7,15 +7,15 @@ use crate::model::{Finding, Severity};
 use crate::util;
 
 /// A parsed /etc/passwd row (fields we care about).
-struct PwEnt {
-    name: String,
-    uid: u32,
-    gid: u32,
-    home: String,
-    shell: String,
+pub(super) struct PwEnt {
+    pub(super) name: String,
+    pub(super) uid: u32,
+    pub(super) gid: u32,
+    pub(super) home: String,
+    pub(super) shell: String,
 }
 
-fn parse_passwd() -> Vec<PwEnt> {
+pub(super) fn parse_passwd() -> Vec<PwEnt> {
     let mut v = Vec::new();
     let Some(text) = util::read_file("/etc/passwd") else {
         return v;
@@ -40,7 +40,7 @@ fn parse_passwd() -> Vec<PwEnt> {
 }
 
 /// Shells considered "interactive login" shells.
-fn is_login_shell(shell: &str) -> bool {
+pub(super) fn is_login_shell(shell: &str) -> bool {
     let base = shell.rsplit('/').next().unwrap_or(shell);
     matches!(
         base,
@@ -166,8 +166,6 @@ pub fn run(ctx: &Ctx, out: &mut Vec<Finding>) {
                 );
             }
         }
-        // mark unused var to satisfy clippy without logic
-        let _ = e.gid;
     }
 }
 

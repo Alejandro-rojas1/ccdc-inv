@@ -1,29 +1,41 @@
 # ccdc-inv — read-only Linux inventory & hardening triage
 
+[![build](https://github.com/Alejandro-rojas1/ccdc-inv/actions/workflows/build.yml/badge.svg)](https://github.com/Alejandro-rojas1/ccdc-inv/actions/workflows/build.yml)
+
 One **static** binary for CCDC. It detects the distro from `/etc/os-release` and
 runs the matching checks. It **only reads** the system and writes its own JSON
 report — it never changes users, services, firewall rules, or files.
 
-Built and tested for the distros forecast for the Jan 9 invitational:
-Ubuntu 22.04 / 24.04, Rocky 9, Alpine 3.23, Fedora 44, Debian 13 (Arch & others
-fall back to generic checks).
+Built and tested for the Linux distros most common in CCDC:
+Ubuntu 22.04 / 24.04, Rocky 9, Alpine 3.23, Fedora 44, Debian 13 (Arch and
+others fall back to generic checks).
 
 ## What it reports (each finding is labeled CRITICAL / HIGH / MEDIUM / LOW / INFO / SKIPPED)
 
 - **users** — UID-0 backdoor accounts, empty/duplicate passwords, sudoers
   NOPASSWD / broad grants, SSH `authorized_keys`.
+- **accounts** — every local account (UID, groups, shell, password state and
+  last change) and every local group with its members; flags members of
+  root-equivalent groups (sudo, wheel, docker, disk…), service accounts that can
+  log in with a password, duplicate GIDs and group passwords.
 - **creds** — `/etc/shadow` hashes cracked against a weak-password wordlist
   (supports yescrypt `$y$`, bcrypt, sha512/256, md5-crypt), Postgres `trust`
   auth, MySQL `skip-grant-tables`, plaintext secrets in `.env` / app configs.
 - **ports** — listening TCP/UDP read straight from `/proc/net` and mapped to the
   owning process via `/proc/<pid>/fd` (no dependency on `ss`/`netstat`).
-- **services** — running systemd or OpenRC units, containers (Docker/Podman),
+- **services** — running and enabled systemd or OpenRC units (and mismatches:
+  enabled but not active, active but not enabled), containers (Docker/Podman),
   and risky services (telnet, ftp, rsh, nfs…).
 - **persistence** — cron (flags network/shell payloads), `ld.so.preload`,
   `rc.local`, Alpine `local.d`, `/etc/profile.d`, unexpected SUID/SGID binaries,
   world-writable sensitive files.
+- **schedule** — systemd timers (system and per-user) with the command each one
+  runs, and queued `at` jobs; flags network/shell payloads.
 - **config** — sshd (PermitRootLogin, PermitEmptyPasswords, port), host firewall
   (firewalld/ufw/nft/iptables), SELinux/AppArmor state.
+- **settings** — kernel sysctls (ASLR, ptrace, IP forwarding…), core-dump
+  handler, password policy (`login.defs`, PAM), sudo `Defaults`, auditd, and
+  shadow-file permissions.
 - **apps** — application configs for services common in CCDC, flagging default
   credentials and insecure settings (and an INFO "detected" line per app):
   WordPress, MediaWiki, Gitea, Keycloak, Grafana, Magento, Tomcat, Jenkins,
@@ -85,9 +97,10 @@ The first tick records a **silent baseline** (so it doesn't alert on everything
 already present); after that it alerts only on new activity. Each alert prints to
 the terminal and is appended as one JSON line to the log. It detects:
 
-- **new accounts / privilege** — new users, new UID-0 backdoors, new sudoers
+- **new accounts / privilege** — new or changed users and groups, new UID-0 backdoors, new sudoers
   NOPASSWD, new `authorized_keys`;
-- **new persistence** — new cron jobs, new SUID binaries, new world-writable
+- **new persistence** — new cron jobs, systemd timers, `at` jobs and enabled
+  services, weakened security settings, new SUID binaries, new world-writable
   sensitive files;
 - **new listeners & app misconfig** — a port that wasn't open before, a service
   config that changed to an insecure state;
@@ -112,19 +125,27 @@ scp ccdc-inv user@box:/tmp/ccdc-inv          # normal case
 cat ccdc-inv | ssh user@box 'cat > /tmp/ccdc-inv && chmod +x /tmp/ccdc-inv'   # if scp missing (Alpine/TinyCore)
 ```
 
-## Rebuild it on your Arch machine
+## Build it yourself
 
-The toolchain is already installed (rustup + the musl target). To rebuild the
-static binary:
+You need a Rust toolchain and the musl target:
 
 ```sh
-cd ccdc-inv
+# one-time toolchain setup (if you don't already have Rust)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup target add x86_64-unknown-linux-musl
+
+# build the static binary
 cargo build --release --target x86_64-unknown-linux-musl
-# -> target/x86_64-unknown-linux-musl/release/ccdc-inv  (~850 KB, statically linked)
+# -> target/x86_64-unknown-linux-musl/release/ccdc-inv  (~1 MB, statically linked)
 ```
 
-Build **musl**, not the default glibc target — a glibc binary built on Arch
-will not run on Ubuntu 22.04 or Alpine.
+Build the **musl** target, not the default glibc one — a glibc binary built on
+one distro will not necessarily run on another (e.g. Alpine). The musl build is
+fully static and runs anywhere.
+
+Prefer not to build at all? Every push is built in CI (see
+`.github/workflows/build.yml`), which refreshes the ready-to-run `dist/ccdc-inv`
+in the repo — so you can just clone and run it.
 
 ## Accuracy
 
@@ -140,8 +161,9 @@ ntopng login disabled, Artifactory weak DB password + bootstrap.creds):
 - **Recall: 204/204 = 100%** across Ubuntu 22.04/24.04, Rocky 9, Alpine 3.23,
   Fedora 44, Debian 13. (Scoring reads only the tool's own output, and app
   configs are planted under real paths like `/opt` and `/etc`.)
-- **False positives: 0** CRITICAL/HIGH on clean images, on a real Arch host, and
-  on securely-configured app installs (strong passwords → only INFO "detected").
+- **False positives: 0** CRITICAL/HIGH on clean images, on a real Linux host,
+  and on securely-configured app installs (strong passwords → only INFO
+  "detected").
 
 The **monitor** has its own harness that plants 13 live events per distro (new
 UID-0 user, new user, `authorized_keys`, malicious cron, SUID shell, new

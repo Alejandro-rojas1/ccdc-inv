@@ -24,6 +24,17 @@ use std::process::ExitCode;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// INFO inventories that the terminal report prints as a single entry.
+const COMPACT_TITLES: &[&str] = &[
+    "System account",
+    "Local group",
+    "Local group without members",
+    "Security setting",
+    "Enabled service",
+    "Enabled service not active",
+    "Active service not enabled",
+];
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
@@ -163,7 +174,18 @@ fn print_report(report: &Report, color: bool) {
     println!();
 
     // Findings, already sorted by severity.
-    for f in &report.findings {
+    let mut rest = report.findings.as_slice();
+    while let Some(f) = rest.first() {
+        // Long inventories (groups, enabled services...) print as one entry;
+        // the JSON report keeps one finding per item so `diff` stays precise.
+        let run = if COMPACT_TITLES.contains(&f.title.as_str()) {
+            rest.iter().take_while(|n| n.title == f.title && n.severity == f.severity).count()
+        } else {
+            1
+        };
+        let (group, tail) = rest.split_at(run);
+        rest = tail;
+
         let col = if color { f.severity.color() } else { "" };
         println!(
             "{}[{:^8}]{} {}{}{}  {}",
@@ -175,7 +197,10 @@ fn print_report(report: &Report, color: bool) {
             reset,
             dim_cat(&f.category, dim, reset),
         );
-        if !f.detail.is_empty() {
+        if run > 1 {
+            let items: Vec<&str> = group.iter().map(|g| g.detail.as_str()).collect();
+            println!("           {}: {}", run, items.join("; "));
+        } else if !f.detail.is_empty() {
             println!("           {}", f.detail);
         }
         if let Some(fix) = &f.remediation {
@@ -259,8 +284,9 @@ OPTIONS (monitor):
       --no-color/--color    Control colored output
 
 The monitor records a silent baseline on its first tick, then alerts only on
-NEW users/ports/cron/SUID/app-config, suspicious processes, port scans, SSH
-brute force, and web scanners. It never changes the system.
+NEW users/groups/ports/cron/timers/services/SUID/settings/app-config,
+suspicious processes, port scans, SSH brute force, and web scanners. It never
+changes the system.
 
 The tool only reads the system and writes its own report/log. Run as root for
 full coverage (reading /etc/shadow, other users' processes, etc.)."
